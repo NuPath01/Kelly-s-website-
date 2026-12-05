@@ -1,0 +1,14 @@
+{
+  "name": "kellys-website",
+  "version": "1.0.0",
+  "description": "Kelly's Hair Studio website with a small back end for the contact form",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "express": "^4.22.3"
+  }
+}
