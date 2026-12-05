@@ -3,19 +3,25 @@
 // The front end (everything in the "public" folder) runs in the visitor's
 // browser. This file runs on a server. It does two jobs:
 //   1. Sends the website's files (HTML, CSS, JS) to anyone who visits.
-//   2. Receives messages from the contact form and saves them.
+//   2. Receives messages from the contact form and saves them in a
+//      PostgreSQL database (on the db01 server).
+
+// Loads the settings in the .env file (database address, user, password)
+// into process.env. This must run before anything that uses those settings.
+require("dotenv").config({ quiet: true });
 
 const express = require("express"); // Express is a popular library for building web servers in Node.js
-const fs = require("fs/promises"); // "fs" lets Node read and write files on the computer
 const path = require("path"); // "path" builds file paths that work on any operating system
+const { Pool } = require("pg"); // "pg" is the library that lets Node talk to PostgreSQL
 
 const app = express();
 const PORT = process.env.PORT || 3000; // Hosting services pick the port for us; on your computer it's 3000
 
-// Where contact messages get saved. The "data" folder is kept out of Git
-// (see .gitignore) because it holds real people's names and emails.
-const DATA_DIR = path.join(__dirname, "data");
-const MESSAGES_FILE = path.join(DATA_DIR, "messages.json");
+// A "pool" keeps a few connections to the database open and reuses them,
+// which is faster than connecting again for every message.
+// With no settings passed in, pg reads PGHOST, PGPORT, PGDATABASE, PGUSER and
+// PGPASSWORD from process.env, which dotenv filled in from the .env file.
+const pool = new Pool();
 
 // --- Middleware: steps every request passes through before reaching our routes ---
 
@@ -28,22 +34,14 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // --- Helper functions ---
 
-async function readMessages() {
-  try {
-    const text = await fs.readFile(MESSAGES_FILE, "utf8");
-    return JSON.parse(text);
-  } catch (error) {
-    // The first time, the file doesn't exist yet, so start with an empty list.
-    if (error.code === "ENOENT") return [];
-    throw error;
-  }
-}
-
-async function saveMessage(message) {
-  const messages = await readMessages();
-  messages.push(message);
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(MESSAGES_FILE, JSON.stringify(messages, null, 2));
+async function saveMessage({ name, email, message }) {
+  // $1, $2 and $3 are placeholders. pg sends the real values separately from
+  // the SQL, so a visitor can't sneak their own SQL commands into the database.
+  // This attack is called "SQL injection", and placeholders are how you prevent it.
+  await pool.query(
+    "INSERT INTO messages (name, email, message) VALUES ($1, $2, $3)",
+    [name, email, message]
+  );
 }
 
 // --- Routes: what the server does for each URL ---
@@ -68,7 +66,7 @@ app.post("/api/contact", async (req, res) => {
   }
 
   try {
-    await saveMessage({ name, email, message, receivedAt: new Date().toISOString() });
+    await saveMessage({ name, email, message }); // the database fills in the date and time itself
     console.log(`New message from ${name}`);
     // 201 means "Created": the message was saved.
     res.status(201).json({ ok: true });
@@ -79,7 +77,17 @@ app.post("/api/contact", async (req, res) => {
   }
 });
 
-// Start listening for visitors.
-app.listen(PORT, () => {
-  console.log(`Kelly's website is running at http://localhost:${PORT}`);
-});
+// Check that the database can be reached, then start listening for visitors.
+pool
+  .query("SELECT 1")
+  .then(() => {
+    console.log(`Connected to the database "${process.env.PGDATABASE}" on ${process.env.PGHOST}`);
+    app.listen(PORT, () => {
+      console.log(`Kelly's website is running at http://localhost:${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Could not connect to the database. Check your .env file and that db01 is reachable.");
+    console.error(error.message);
+    process.exit(1);
+  });
