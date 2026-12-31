@@ -1,18 +1,20 @@
 // server.js — the BACK END of Kelly's website.
 //
 // The front end (everything in the "public" folder) runs in the visitor's
-// browser. This file runs on a server. It does two jobs:
+// browser. This file runs on a server. It does three jobs:
 //   1. Sends the website's files (HTML, CSS, JS) to anyone who visits.
 //   2. Receives messages from the contact form and saves them in a
 //      PostgreSQL database (on the db01 server).
+//   3. Emails Kelly about each new message (the code for that is in mailer.js).
 
-// Loads the settings in the .env file (database address, user, password)
+// Loads the settings in the .env file (database and email logins)
 // into process.env. This must run before anything that uses those settings.
 require("dotenv").config({ quiet: true });
 
 const express = require("express"); // Express is a popular library for building web servers in Node.js
 const path = require("path"); // "path" builds file paths that work on any operating system
 const { Pool } = require("pg"); // "pg" is the library that lets Node talk to PostgreSQL
+const { emailIsOn, sendNewMessageEmail } = require("./mailer"); // our own file, mailer.js
 
 const app = express();
 const PORT = process.env.PORT || 3000; // Hosting services pick the port for us; on your computer it's 3000
@@ -73,7 +75,19 @@ app.post("/api/contact", async (req, res) => {
   } catch (error) {
     console.error("Could not save message:", error);
     // 500 means "Internal Server Error": something went wrong on our side.
-    res.status(500).json({ error: "Sorry, something went wrong. Please try again later." });
+    return res.status(500).json({ error: "Sorry, something went wrong. Please try again later." });
+  }
+
+  // The message is saved and the visitor has their answer, so now we email Kelly.
+  // This has its own try/catch: if the email fails, the message is still safe
+  // in the database, and we only write the problem in the terminal.
+  if (emailIsOn) {
+    try {
+      await sendNewMessageEmail({ name, email, message });
+      console.log("Email sent to Kelly");
+    } catch (error) {
+      console.error("Message saved, but the email could not be sent:", error.message);
+    }
   }
 });
 
@@ -84,6 +98,7 @@ pool
     console.log(`Connected to the database "${process.env.PGDATABASE}" on ${process.env.PGHOST}`);
     app.listen(PORT, () => {
       console.log(`Kelly's website is running at http://localhost:${PORT}`);
+      console.log(emailIsOn ? "Email is on" : "Email is off (fill in the MAIL_ settings in .env to turn it on)");
     });
   })
   .catch((error) => {
