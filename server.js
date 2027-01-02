@@ -1,11 +1,12 @@
 // server.js — the BACK END of Kelly's website.
 //
 // The front end (everything in the "public" folder) runs in the visitor's
-// browser. This file runs on a server. It does three jobs:
+// browser. This file runs on a server. It does four jobs:
 //   1. Sends the website's files (HTML, CSS, JS) to anyone who visits.
 //   2. Receives messages from the contact form and saves them in a
 //      PostgreSQL database (on the db01 server).
 //   3. Emails Kelly about each new message (the code for that is in mailer.js).
+//   4. Turns away spam (the code for that is in spam-protection.js).
 
 // Loads the settings in the .env file (database and email logins)
 // into process.env. This must run before anything that uses those settings.
@@ -15,6 +16,7 @@ const express = require("express"); // Express is a popular library for building
 const path = require("path"); // "path" builds file paths that work on any operating system
 const { Pool } = require("pg"); // "pg" is the library that lets Node talk to PostgreSQL
 const { emailIsOn, sendNewMessageEmail } = require("./mailer"); // our own file, mailer.js
+const { contactLimiter, fellForHoneypot, findSpamProblem } = require("./spam-protection"); // our own file too
 
 const app = express();
 const PORT = process.env.PORT || 3000; // Hosting services pick the port for us; on your computer it's 3000
@@ -24,6 +26,13 @@ const PORT = process.env.PORT || 3000; // Hosting services pick the port for us;
 // With no settings passed in, pg reads PGHOST, PGPORT, PGDATABASE, PGUSER and
 // PGPASSWORD from process.env, which dotenv filled in from the .env file.
 const pool = new Pool();
+
+// Once the site is online, visitors reach it through a helper program (a "proxy"),
+// such as Cloudflare Tunnel, running on this same computer. Without this line every
+// visitor would seem to have the same address and share one spam limit.
+// "loopback" means "this computer": we only believe a proxy that runs right here.
+// If the proxy ever runs somewhere else (Docker, a hosting company), change this.
+app.set("trust proxy", "loopback");
 
 // --- Middleware: steps every request passes through before reaching our routes ---
 
@@ -49,7 +58,14 @@ async function saveMessage({ name, email, message }) {
 // --- Routes: what the server does for each URL ---
 
 // The contact form sends its data here with a POST request.
-app.post("/api/contact", async (req, res) => {
+// contactLimiter runs first and stops visitors who send too many messages.
+app.post("/api/contact", contactLimiter, async (req, res) => {
+  if (fellForHoneypot(req.body)) {
+    // Say "ok" without saving anything, so the bot doesn't learn it was caught.
+    console.log("Spam check: blocked a bot that filled in the hidden box");
+    return res.status(201).json({ ok: true });
+  }
+
   // Never trust data from the browser: anyone can send anything to this URL,
   // so the server checks it again even though the form has "required" fields.
   const name = String(req.body.name || "").trim();
@@ -65,6 +81,12 @@ app.post("/api/contact", async (req, res) => {
   }
   if (name.length > 100 || email.length > 200 || message.length > 5000) {
     return res.status(400).json({ error: "That message is too long." });
+  }
+
+  const spamProblem = findSpamProblem(req.body, message);
+  if (spamProblem) {
+    console.log(`Spam check: turned a message away (${spamProblem})`);
+    return res.status(400).json({ error: spamProblem });
   }
 
   try {
