@@ -4,6 +4,10 @@ yearSpan.textContent = currentYear;
 const contactForm = document.querySelector("#contact form");
 const formMessage = document.getElementById("formMessage");
 
+// Remember when the page opened. Bots fill in forms within a second or two,
+// so the server uses this to tell them apart from people.
+const pageOpenedAt = Date.now();
+
 // "async" lets this function wait for the server's answer with "await".
 async function handleFormSubmit(event) {
     event.preventDefault();
@@ -11,6 +15,7 @@ async function handleFormSubmit(event) {
     // Gather what the visitor typed, using each input's "name" attribute.
     const formData = new FormData(contactForm);
     const data = Object.fromEntries(formData);
+    data.secondsOnPage = (Date.now() - pageOpenedAt) / 1000; // milliseconds to seconds
 
     formMessage.textContent = "Sending...";
 

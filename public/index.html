@@ -76,6 +76,11 @@
         <label for="message">Message</label>
         <textarea id="message" name="message" rows="5" required></textarea>
       </div>
+      <!-- A trap for spam bots. People can't see this box (styles.css hides it), so only bots fill it in. -->
+      <div class="extra-field" aria-hidden="true">
+        <label for="website">Leave this box empty</label>
+        <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+      </div>
       <button type="submit">Send Message</button>
     </form>
     <p id="formMessage" ></p>

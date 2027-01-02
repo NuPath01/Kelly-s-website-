@@ -84,4 +84,10 @@ figcaption {
     grid-template-columns: 1fr;
   }
 }
-  
+
+/* The spam trap in the contact form. We move it off the screen instead of using
+   display: none, because some bots skip boxes that are hidden that way. */
+.extra-field {
+  position: absolute;
+  left: -9999px;
+}
